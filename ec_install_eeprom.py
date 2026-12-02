@@ -20,13 +20,17 @@ def read_eeprom_data(slave:CdefSlave, eeprom_size:int=EEPROM_SIZE)->bytearray:
     # stop = 0
     binr = bytearray()
     
-    # eeprom_read() returns 4 bytes per call and takes a *word* address, so to
-    # read `eeprom_size` bytes we step word addresses 0,2,4,… up to eeprom_size//2.
-    for i in range(0, eeprom_size // 2, 2):
-        read = slave.eeprom_read(i)
-        for b in read:
-            binr.append(b)
-    return binr
+    # eeprom_read() takes a *word* address and returns a chunk of bytes (4 with
+    # pysoem today). Advance the word address by however many bytes actually came
+    # back, so the result is always exactly `eeprom_size` bytes.
+    word = 0
+    while len(binr) < eeprom_size:
+        read = slave.eeprom_read(word)
+        if not read:
+            raise IOError(f"EEPROM read returned no data at word address {word}")
+        binr.extend(read)
+        word += max(1, len(read) // 2)
+    return binr[:eeprom_size]
 
 def write_eeprom_data(slave:CdefSlave, bin_file:bytes):
     retries = 0
@@ -65,6 +69,7 @@ def setup_ethercat()-> Master | Literal[False]:
             
         def Connection()->bool:
             nic_list = pysoem.find_adapters()
+            device_count = 0   # stays 0 if no adapters are found at all
             for nic in nic_list:
                 device_count = _open_and_config_init(nic.name)
                 if device_count > 0: return True
@@ -89,7 +94,7 @@ def setup_ethercat()-> Master | Literal[False]:
 import os,sys
 
 BIN_FILE = 'ESCeepromdata.bin'
-VERSION = '1.6'
+VERSION = '1.7'
 
 if __name__ == "__main__":
     

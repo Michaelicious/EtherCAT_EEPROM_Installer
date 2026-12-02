@@ -16,7 +16,7 @@ from ec_install_eeprom import (
     write_eeprom_data,
 )
 
-VERSION = "v1.6"
+VERSION = "v1.7"
 
 APP_ICON = "stxi_ethercat_logo.png"
 STXI_LOGO = "STXI_logo_2021.png"
@@ -77,6 +77,10 @@ class ReadWorker(QThread):
     data_ready = pyqtSignal(object)   # bytearray
     finished = pyqtSignal(bool)
 
+    def __init__(self, read_size: int = EEPROM_SIZE):
+        super().__init__()
+        self.read_size = read_size
+
     def run(self):
         try:
             self.log.emit("Connecting to EtherCAT network…")
@@ -86,8 +90,11 @@ class ReadWorker(QThread):
                 self.finished.emit(False)
                 return
             slave = master.slaves[-1]
-            self.log.emit(f"Connected — {len(master.slaves)} slave(s) detected. Reading EEPROM…")
-            data = read_eeprom_data(slave, eeprom_size=EEPROM_SIZE)
+            self.log.emit(
+                f"Connected — {len(master.slaves)} slave(s) detected. "
+                f"Reading {self.read_size} bytes of EEPROM…"
+            )
+            data = read_eeprom_data(slave, eeprom_size=self.read_size)
             self.log.emit(f"SUCCESS: Device EEPROM read complete ({len(data)} bytes).")
             self.data_ready.emit(data)
             self.finished.emit(True)
@@ -333,20 +340,29 @@ class EEPROMUI(QWidget):
         self._refresh_hex_views()
 
     def _refresh_hex_views(self):
-        """Render both hex panes; when both hold data, highlight differing bytes in orange."""
+        """Render both hex panes; when both hold data, highlight differing bytes in orange.
+
+        Only the range both views cover is compared. Bytes beyond the end of the
+        shorter view are not differences, just data that wasn't read / isn't in the file.
+        """
         bin_data, dev_data = self.bin_data, self.dev_data
         if bin_data and dev_data:
             n = min(len(bin_data), len(dev_data))
-            common = {i for i in range(n) if bin_data[i] != dev_data[i]}
-            bin_diff = common | set(range(n, len(bin_data)))
-            dev_diff = common | set(range(n, len(dev_data)))
-            self.bin_hex.setHtml(format_hex_html(bin_data, bin_diff))
-            self.dev_hex.setHtml(format_hex_html(dev_data, dev_diff))
-            total = len(bin_diff | dev_diff)
-            if total:
-                self._log(f"Comparison: {total} differing byte(s) highlighted in orange.")
+            diff = {i for i in range(n) if bin_data[i] != dev_data[i]}
+            self.bin_hex.setHtml(format_hex_html(bin_data, diff))
+            self.dev_hex.setHtml(format_hex_html(dev_data, diff))
+            if diff:
+                self._log(
+                    f"Comparison: {len(diff)} differing byte(s) in the first {n} bytes "
+                    "highlighted in orange."
+                )
             else:
-                self._log("Comparison: BIN file and device EEPROM are identical.")
+                self._log(f"Comparison: BIN file matches the device EEPROM (first {n} bytes).")
+            if len(dev_data) < len(bin_data):
+                self._log(
+                    f"Note: device data covers only {len(dev_data)} of the BIN file's "
+                    f"{len(bin_data)} bytes — click 'Read Device EEPROM' again to compare the rest."
+                )
         else:
             self.bin_hex.setHtml(format_hex_html(bin_data)) if bin_data else self.bin_hex.clear()
             self.dev_hex.setHtml(format_hex_html(dev_data)) if dev_data else self.dev_hex.clear()
@@ -356,7 +372,9 @@ class EEPROMUI(QWidget):
         self.dev_hex.clear()
         self.log_box.clear()
         self._set_buttons(False)
-        self.worker = ReadWorker()
+        # Same size rule as the write path: whole chip, or the whole BIN file if larger,
+        # so the device view always covers everything the BIN view shows.
+        self.worker = ReadWorker(read_size=max(EEPROM_SIZE, len(self.bin_data)))
         self.worker.log.connect(self._log)
         self.worker.data_ready.connect(self._on_device_data)
         self.worker.finished.connect(lambda _: self._set_buttons(True))
