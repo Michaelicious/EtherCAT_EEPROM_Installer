@@ -18,7 +18,7 @@ from ec_install_eeprom import (
     write_eeprom_data,
 )
 
-VERSION = "v1.8"
+VERSION = "v1.9"
 
 APP_ICON = "stxi_ethercat_logo.png"
 STXI_LOGO = "STXI_logo_2021.png"

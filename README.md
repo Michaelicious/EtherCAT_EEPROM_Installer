@@ -2,7 +2,7 @@
 
 A Windows desktop tool for writing EtherCAT EEPROM `.bin` files to an EtherCAT slave device and checking that the write was successful.
 
-**Version:** V1.8
+**Version:** V1.9
 **Author:** Michael.grinberg@stxim.com
 
 ---
@@ -35,7 +35,7 @@ You need all of the following:
 
 ## Installing
 
-No installation needed. Copy `STXi EEPROM Installer V1.8.exe` to your PC and double-click it.
+No installation needed. Copy `STXi EEPROM Installer V1.9.exe` to your PC and double-click it.
 
 ---
 
@@ -52,7 +52,7 @@ The **Write to Device** button is only available after a file is loaded.
 ### 2. (Optional) Read the device first
 
 Click **Read Device EEPROM** to see what is on the device now.
-The device's EEPROM appears in the **DEVICE EEPROM** view. If a BIN file is loaded, exactly the same number of bytes as the file is read, so both views are the same size. With no file loaded, the tool reads the EEPROM size the device declares in its own header (the log shows it). If a BIN file is also loaded, any differences are highlighted in orange in both views, and the log shows how many bytes differ.
+The device's EEPROM appears in the **DEVICE EEPROM** view. If a BIN file is loaded, exactly the same number of bytes as the file is read, so both views are the same size. With no file loaded, the tool reads the EEPROM size the device declares in its own header (the log shows it). A blank device has no valid size in its header, so 2048 bytes are read. If a BIN file is also loaded, any differences are highlighted in orange in both views, and the log shows how many bytes differ.
 
 If you read the device **before** loading the BIN file, the two views may be different sizes. The log then shows a note; click **Read Device EEPROM** again to read the same length as the file.
 
@@ -123,6 +123,9 @@ pip install PyQt6 pysoem
 ---
 
 ## Changelog
+
+**V1.9**
+- Blank devices (no valid size in the SII header) are now read at 2048 bytes instead of 4096, matching the 16 Kbit ZED EEPROM and BIN files.
 
 **V1.8**
 - The device EEPROM is now read at exactly the BIN file's length, so the BIN FILE and DEVICE EEPROM views are always the same size (previously at least 4096 bytes, which left a longer device view for 2 KB files).

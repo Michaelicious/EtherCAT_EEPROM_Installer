@@ -4,7 +4,7 @@ from pysoem.pysoem import CdefSlave, Master
 
 # Fallback EEPROM size in bytes, used only when the size can't be taken from the
 # BIN file or from the device's own SII header.
-EEPROM_SIZE = 4096
+EEPROM_SIZE = 2048   # 16 Kbit, the size of the ZED devices; used for blank EEPROMs
 
 # SII header word 0x003E (byte offset 0x7C) holds the EEPROM size as
 # "size in Kbit - 1": 15 -> 16 Kbit = 2048 bytes, 31 -> 32 Kbit = 4096 bytes.
@@ -120,7 +120,7 @@ def setup_ethercat()-> Master | Literal[False]:
 import os,sys
 
 BIN_FILE = 'ESCeepromdata.bin'
-VERSION = '1.8'
+VERSION = '1.9'
 
 if __name__ == "__main__":
     
