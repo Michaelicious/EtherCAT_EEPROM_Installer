@@ -45,7 +45,7 @@ Two files contain all application logic:
 **`ec_install_eeprom.py`** — hardware communication layer (no GUI imports):
 - `setup_ethercat()` — tries every network adapter and returns the master on the first one with EtherCAT slaves; retries 5× with 1.5 s delays
 - `read_eeprom_bin_file(path)` — reads a `.bin` file into bytes
-- `read_eeprom_data(slave, eeprom_size)` — reads `eeprom_size` bytes of live EEPROM. `pysoem`'s `eeprom_read()` takes a **word** address and returns **4 bytes** per call, so the loop advances the word address by `len(chunk) // 2` and truncates to exactly `eeprom_size` bytes — getting this units math wrong is what caused the historical "verification always fails" bug (it read 2× the requested bytes). `EEPROM_SIZE = 4096`; both GUI read paths use `max(EEPROM_SIZE, len(bin_data))`.
+- `read_eeprom_data(slave, eeprom_size)` — reads `eeprom_size` bytes of live EEPROM. `pysoem`'s `eeprom_read()` takes a **word** address and returns **4 bytes** per call, so the loop advances the word address by `len(chunk) // 2` and truncates to exactly `eeprom_size` bytes — getting this units math wrong is what caused the historical "verification always fails" bug (it read 2× the requested bytes). With a BIN file loaded, both GUI read paths read exactly `len(bin_data)` so the two hex views match. Without one, `ReadWorker` reads the size the device declares in SII word 0x3E (`read_device_eeprom_size()`; value = size in Kbit − 1, so bytes = (value + 1) × 128), falling back to `EEPROM_SIZE = 4096`.
 - `write_eeprom_data(slave, bin_file)` — writes bytes to slave EEPROM one word (2 bytes) at a time; retries up to 3× on failure
 - `verify_eeprom_data(slave, bin_file)` — compares live EEPROM against a bytes object; returns bool
 

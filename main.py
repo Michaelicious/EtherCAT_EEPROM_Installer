@@ -10,13 +10,15 @@ from PyQt6.QtGui import QIcon, QPixmap
 
 from ec_install_eeprom import (
     EEPROM_SIZE,
+    eeprom_size_from_data,
+    read_device_eeprom_size,
     read_eeprom_bin_file,
     read_eeprom_data,
     setup_ethercat,
     write_eeprom_data,
 )
 
-VERSION = "v1.7"
+VERSION = "v1.8"
 
 APP_ICON = "stxi_ethercat_logo.png"
 STXI_LOGO = "STXI_logo_2021.png"
@@ -77,7 +79,9 @@ class ReadWorker(QThread):
     data_ready = pyqtSignal(object)   # bytearray
     finished = pyqtSignal(bool)
 
-    def __init__(self, read_size: int = EEPROM_SIZE):
+    def __init__(self, read_size: "int | None" = None):
+        """read_size: bytes to read (the loaded BIN file's length), or None to
+        read the size the device declares in its own SII header."""
         super().__init__()
         self.read_size = read_size
 
@@ -90,11 +94,20 @@ class ReadWorker(QThread):
                 self.finished.emit(False)
                 return
             slave = master.slaves[-1]
+            self.log.emit(f"Connected — {len(master.slaves)} slave(s) detected.")
+            dev_size = read_device_eeprom_size(slave)
             self.log.emit(
-                f"Connected — {len(master.slaves)} slave(s) detected. "
-                f"Reading {self.read_size} bytes of EEPROM…"
+                f"Device SII header declares EEPROM size: {dev_size} bytes."
+                if dev_size else
+                "Device SII header has no valid EEPROM size (blank or corrupt EEPROM)."
             )
-            data = read_eeprom_data(slave, eeprom_size=self.read_size)
+            if self.read_size:
+                read_size = self.read_size
+                self.log.emit(f"Reading {read_size} bytes (length of the loaded BIN file)…")
+            else:
+                read_size = dev_size or EEPROM_SIZE
+                self.log.emit(f"Reading {read_size} bytes of EEPROM…")
+            data = read_eeprom_data(slave, eeprom_size=read_size)
             self.log.emit(f"SUCCESS: Device EEPROM read complete ({len(data)} bytes).")
             self.data_ready.emit(data)
             self.finished.emit(True)
@@ -124,8 +137,9 @@ class WriteWorker(QThread):
             slave = master.slaves[-1]
             self.log.emit(f"Connected — {len(master.slaves)} slave(s) detected.")
 
-            read_size = max(EEPROM_SIZE, len(self.bin_data))
-            self.log.emit("Reading current device EEPROM for comparison…")
+            # Read exactly what the BIN file covers, so both views are the same size.
+            read_size = len(self.bin_data)
+            self.log.emit(f"Reading current device EEPROM ({read_size} bytes) for comparison…")
             current = read_eeprom_data(slave, eeprom_size=read_size)
             self.device_data_ready.emit(current)
 
@@ -327,6 +341,12 @@ class EEPROMUI(QWidget):
                 name = path.replace("\\", "/").split("/")[-1]
                 self.file_label.setText(f"Loaded: {name}  ({len(self.bin_data)} bytes)   {path}")
                 self.write_btn.setEnabled(True)
+                declared = eeprom_size_from_data(self.bin_data)
+                if declared and declared != len(self.bin_data):
+                    self._log(
+                        f"Note: BIN file is {len(self.bin_data)} bytes but its SII header "
+                        f"declares an EEPROM size of {declared} bytes."
+                    )
             else:
                 self.bin_data = b""
                 self._log("ERROR: The selected file is empty.")
@@ -358,10 +378,11 @@ class EEPROMUI(QWidget):
                 )
             else:
                 self._log(f"Comparison: BIN file matches the device EEPROM (first {n} bytes).")
-            if len(dev_data) < len(bin_data):
+            if len(dev_data) != len(bin_data):
                 self._log(
-                    f"Note: device data covers only {len(dev_data)} of the BIN file's "
-                    f"{len(bin_data)} bytes — click 'Read Device EEPROM' again to compare the rest."
+                    f"Note: device view is {len(dev_data)} bytes and the BIN file is "
+                    f"{len(bin_data)} bytes — click 'Read Device EEPROM' again to read "
+                    "the same length as the BIN file."
                 )
         else:
             self.bin_hex.setHtml(format_hex_html(bin_data)) if bin_data else self.bin_hex.clear()
@@ -372,9 +393,9 @@ class EEPROMUI(QWidget):
         self.dev_hex.clear()
         self.log_box.clear()
         self._set_buttons(False)
-        # Same size rule as the write path: whole chip, or the whole BIN file if larger,
-        # so the device view always covers everything the BIN view shows.
-        self.worker = ReadWorker(read_size=max(EEPROM_SIZE, len(self.bin_data)))
+        # With a BIN file loaded, read exactly its length so both views are the same
+        # size; otherwise read the size the device declares in its SII header.
+        self.worker = ReadWorker(read_size=len(self.bin_data) or None)
         self.worker.log.connect(self._log)
         self.worker.data_ready.connect(self._on_device_data)
         self.worker.finished.connect(lambda _: self._set_buttons(True))

@@ -2,9 +2,35 @@ import pysoem, time
 from typing import Literal
 from pysoem.pysoem import CdefSlave, Master
 
-# Full ESC EEPROM size in bytes (24C32-class part = 4 KiB). Reads default to the
-# whole chip so 0xFF-padded regions are shown too, matching what writes cover.
+# Fallback EEPROM size in bytes, used only when the size can't be taken from the
+# BIN file or from the device's own SII header.
 EEPROM_SIZE = 4096
+
+# SII header word 0x003E (byte offset 0x7C) holds the EEPROM size as
+# "size in Kbit - 1": 15 -> 16 Kbit = 2048 bytes, 31 -> 32 Kbit = 4096 bytes.
+SII_SIZE_WORD = 0x003E
+_MAX_EEPROM_BYTES = 4 * 1024 * 1024 // 8   # 4 Mbit, the largest SII EEPROM
+
+
+def sii_size_to_bytes(value: int) -> int | None:
+    """Convert the raw SII size word to bytes; None if blank/implausible."""
+    if value == 0xFFFF:          # unprogrammed EEPROM
+        return None
+    size = (value + 1) * 128     # (value + 1) Kbit, 1 Kbit = 128 bytes
+    return size if size <= _MAX_EEPROM_BYTES else None
+
+
+def eeprom_size_from_data(data: bytes) -> int | None:
+    """EEPROM size declared in an SII image (BIN file or device read), in bytes."""
+    off = SII_SIZE_WORD * 2
+    if len(data) < off + 2:
+        return None
+    return sii_size_to_bytes(int.from_bytes(data[off:off + 2], 'little'))
+
+
+def read_device_eeprom_size(slave: CdefSlave) -> int | None:
+    """EEPROM size declared in the device's SII header, in bytes."""
+    return eeprom_size_from_data(bytes(SII_SIZE_WORD * 2) + bytes(slave.eeprom_read(SII_SIZE_WORD))[:2])
 
 
 def read_eeprom_bin_file(path)->bytes:
@@ -94,7 +120,7 @@ def setup_ethercat()-> Master | Literal[False]:
 import os,sys
 
 BIN_FILE = 'ESCeepromdata.bin'
-VERSION = '1.7'
+VERSION = '1.8'
 
 if __name__ == "__main__":
     
